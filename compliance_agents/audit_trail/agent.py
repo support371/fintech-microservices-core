@@ -368,7 +368,7 @@ class AuditTrailAgent:
         """
         rows = fetch_rows("audit_log", order_by="sequence_number ASC")
         if not rows:
-            return {"status": "empty", "verified_entries": 0, "broken_links": [], "integrity_ok": True}
+            return {"status": "empty", "verified_entries": 0, "quarantined_entries": 0, "broken_links": [], "integrity_ok": True}
 
         ZERO_HASH    = "0" * 64
         broken_links = []
