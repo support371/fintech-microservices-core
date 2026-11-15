@@ -50,18 +50,7 @@ export function verifyWebhookSignature(
     }
   }
 
-  // ── Nonce deduplication (replay detection) ──
-  if (nonceHeader) {
-    const nonceKey = `${source}:${nonceHeader}`;
-    if (recentNonces.has(nonceKey)) {
-      console.warn(`[webhook:${source}] Rejected: duplicate nonce ${nonceHeader}`);
-      return false;
-    }
-    recentNonces.set(nonceKey, Date.now());
-  }
-
-  // ── HMAC-SHA256 signature verification ──
-  // If timestamp is present, include it in the signed payload (Stripe convention)
+  // ── HMAC-SHA256 signature verification (before nonce storage) ──
   let signedPayload: string | Buffer = payloadRaw;
   if (timestampHeader) {
     signedPayload = `${timestampHeader}.${typeof payloadRaw === "string" ? payloadRaw : payloadRaw.toString("utf8")}`;
@@ -74,12 +63,10 @@ export function verifyWebhookSignature(
 
   let providedSig = signatureHeader.trim();
 
-  // Handle "sha256=..." prefix
   if (providedSig.startsWith("sha256=")) {
     providedSig = providedSig.slice(7);
   }
 
-  // Handle Stripe-style "t=...,v1=..." format
   if (providedSig.includes(",v1=")) {
     const match = providedSig.match(/v1=([a-f0-9]+)/i);
     if (match) {
@@ -87,14 +74,26 @@ export function verifyWebhookSignature(
     }
   }
 
-  try {
-    return crypto.timingSafeEqual(
-      Buffer.from(expectedMac, "hex"),
-      Buffer.from(providedSig, "hex")
-    );
-  } catch {
-    return false;
+  // Validate format before timing-safe compare
+  if (!/^[a-f0-9]+$/i.test(providedSig)) return false;
+  const expectedBuf = Buffer.from(expectedMac, "hex");
+  const providedBuf = Buffer.from(providedSig, "hex");
+  if (expectedBuf.length !== providedBuf.length) return false;
+
+  const valid = crypto.timingSafeEqual(expectedBuf, providedBuf);
+  if (!valid) return false;
+
+  // ── Nonce deduplication (only after HMAC passes) ──
+  if (nonceHeader) {
+    const nonceKey = `${source}:${nonceHeader}`;
+    if (recentNonces.has(nonceKey)) {
+      console.warn(`[webhook:${source}] Rejected: duplicate nonce ${nonceHeader}`);
+      return false;
+    }
+    recentNonces.set(nonceKey, Date.now());
   }
+
+  return true;
 }
 
 // Periodic nonce cleanup (every 10 minutes, discard entries older than 10 minutes)
@@ -120,7 +119,12 @@ export async function recordWebhookEvent(
 ): Promise<boolean> {
   if (config.mockMode) {
     const key = `${source}:${eventId}`;
-    if (mockStore.webhookEvents.has(key)) return false;
+    const existing = mockStore.webhookEvents.get(key);
+    if (existing) {
+      // Allow retry if previous attempt failed (not yet processed)
+      if (existing.processed) return false;
+      return true;
+    }
     mockStore.webhookEvents.set(key, {
       id: crypto.randomUUID(),
       source,
@@ -144,8 +148,17 @@ export async function recordWebhookEvent(
   });
 
   if (error) {
-    // Unique constraint violation = duplicate
-    if (error.code === "23505") return false;
+    if (error.code === "23505") {
+      // Allow retry if previous attempt was not processed
+      const { data: existing } = await supabase
+        .from("webhook_events")
+        .select("processed")
+        .eq("source", source)
+        .eq("event_id", eventId)
+        .single();
+      if (existing?.processed) return false;
+      return true;
+    }
     throw error;
   }
 

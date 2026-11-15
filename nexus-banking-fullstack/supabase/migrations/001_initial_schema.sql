@@ -125,6 +125,7 @@ CREATE INDEX idx_transfers_status ON transfers(status);
 CREATE TABLE bitcoin_cards (
     id                  UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     user_id             UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider_card_id    TEXT,
     card_number_masked  TEXT NOT NULL DEFAULT '',
     card_type           TEXT NOT NULL DEFAULT 'virtual'
                         CHECK (card_type IN ('virtual', 'physical')),
@@ -143,6 +144,7 @@ CREATE TABLE bitcoin_cards (
 
 CREATE INDEX idx_cards_user_id ON bitcoin_cards(user_id);
 CREATE INDEX idx_cards_status ON bitcoin_cards(status);
+CREATE INDEX idx_cards_provider_id ON bitcoin_cards(provider_card_id) WHERE provider_card_id IS NOT NULL;
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Exchange Orders (fiat-to-BTC conversion)
@@ -272,3 +274,53 @@ CREATE TRIGGER trg_exchange_updated_at
     BEFORE UPDATE ON exchange_orders FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 CREATE TRIGGER trg_outbox_updated_at
     BEFORE UPDATE ON notification_outbox FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- Row-Level Security
+-- ─────────────────────────────────────────────────────────────────────────────
+
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE accounts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ledger_entries ENABLE ROW LEVEL SECURITY;
+ALTER TABLE deposits ENABLE ROW LEVEL SECURITY;
+ALTER TABLE transfers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE bitcoin_cards ENABLE ROW LEVEL SECURITY;
+ALTER TABLE exchange_orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE webhook_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE notification_outbox ENABLE ROW LEVEL SECURITY;
+ALTER TABLE operations_log ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app_config ENABLE ROW LEVEL SECURITY;
+
+-- Users: can read/update own profile
+CREATE POLICY users_select_own ON users FOR SELECT USING (auth.uid()::text = auth_id);
+CREATE POLICY users_update_own ON users FOR UPDATE USING (auth.uid()::text = auth_id);
+
+-- Accounts: can read own accounts
+CREATE POLICY accounts_select_own ON accounts FOR SELECT
+    USING (user_id IN (SELECT id FROM users WHERE auth_id = auth.uid()::text));
+
+-- Ledger entries: can read entries for own accounts
+CREATE POLICY ledger_select_own ON ledger_entries FOR SELECT
+    USING (account_id IN (
+        SELECT a.id FROM accounts a JOIN users u ON a.user_id = u.id
+        WHERE u.auth_id = auth.uid()::text
+    ));
+
+-- Deposits: can read own deposits
+CREATE POLICY deposits_select_own ON deposits FOR SELECT
+    USING (user_id IN (SELECT id FROM users WHERE auth_id = auth.uid()::text));
+
+-- Transfers: can read own transfers
+CREATE POLICY transfers_select_own ON transfers FOR SELECT
+    USING (user_id IN (SELECT id FROM users WHERE auth_id = auth.uid()::text));
+
+-- Cards: can read own cards
+CREATE POLICY cards_select_own ON bitcoin_cards FOR SELECT
+    USING (user_id IN (SELECT id FROM users WHERE auth_id = auth.uid()::text));
+
+-- Exchange orders: can read own orders
+CREATE POLICY exchange_select_own ON exchange_orders FOR SELECT
+    USING (user_id IN (SELECT id FROM users WHERE auth_id = auth.uid()::text));
+
+-- Webhook events, notification outbox, operations log, app_config: service role only (no public access)
+-- These tables have RLS enabled with no public policies, so only the service_role key can access them.

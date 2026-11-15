@@ -25,11 +25,13 @@ export async function processDeposit(
   currency: string,
   idempotencyKey: string
 ): Promise<DepositResult> {
-  // PROVIDER INTEGRATION: Replace with real banking API call
-  // e.g., Stripe, Plaid, or direct bank API using config.providers.banking
-  void config.providers.banking;
-  void idempotencyKey;
+  if (!config.mockMode) {
+    throw new Error(
+      "Banking provider not integrated. Configure a real banking API to process deposits in live mode."
+    );
+  }
 
+  void idempotencyKey;
   await simulateLatency(100, 300);
 
   return {
@@ -54,19 +56,22 @@ export interface CardIssuanceResult {
 export async function issueCard(
   userId: string,
   kycTier: number,
+  kycStatus: string,
   cardType: "virtual" | "physical"
 ): Promise<CardIssuanceResult> {
-  // PROVIDER INTEGRATION: Replace with Striga card issuance API
-  // Requires KYC tier >= 3 for card issuance
-  void config.providers.card;
-
-  if (kycTier < 3) {
+  if (kycStatus !== "approved" || kycTier < 3) {
     return {
       cardId: "",
       cardNumberMasked: "",
       status: "pending_kyc",
       expiresAt: "",
     };
+  }
+
+  if (!config.mockMode) {
+    throw new Error(
+      "Card provider not integrated. Configure a real card API to issue cards in live mode."
+    );
   }
 
   await simulateLatency(200, 500);
@@ -110,9 +115,11 @@ export async function executeBtcExchange(
   fiatCurrency: string,
   idempotencyKey: string
 ): Promise<ExchangeResult> {
-  // PROVIDER INTEGRATION: Replace with real exchange API
-  // e.g., Striga conversion or a dedicated exchange provider
-  void config.providers.exchange;
+  if (!config.mockMode) {
+    throw new Error(
+      "Exchange provider not integrated. Configure a real exchange API in live mode."
+    );
+  }
   void idempotencyKey;
 
   if (fiatAmount > MAX_EXCHANGE_AMOUNT) {
@@ -172,8 +179,11 @@ export interface KycVerificationResult {
 }
 
 export async function verifyKycStatus(userId: string): Promise<KycVerificationResult> {
-  // PROVIDER INTEGRATION: Replace with real KYC provider API
-  void config.providers.kyc;
+  if (!config.mockMode) {
+    throw new Error(
+      "KYC provider not integrated. Configure a real KYC API in live mode."
+    );
+  }
 
   await simulateLatency(50, 150);
 
@@ -200,9 +210,11 @@ export async function sendEmail(
   subject: string,
   body: string
 ): Promise<EmailResult> {
-  // PROVIDER INTEGRATION: Replace with real email service
-  // e.g., SendGrid, Resend, AWS SES using config.providers.email
-  void config.providers.email;
+  if (!config.mockMode) {
+    throw new Error(
+      "Email provider not integrated. Configure a real email service in live mode."
+    );
+  }
 
   console.log(`[EMAIL MOCK] To: ${recipient} | Subject: ${subject}`);
 

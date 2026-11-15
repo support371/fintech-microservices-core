@@ -203,6 +203,7 @@ export async function POST(req: NextRequest) {
           .from("exchange_orders")
           .select("*")
           .eq("idempotency_key", idempotencyKey)
+          .eq("user_id", user.id)
           .single();
         return NextResponse.json({ order: existing, duplicate: true });
       }

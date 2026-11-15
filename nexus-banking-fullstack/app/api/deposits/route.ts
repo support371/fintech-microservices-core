@@ -79,6 +79,12 @@ export async function POST(req: NextRequest) {
       if (!account || account.user_id !== user.id) {
         return NextResponse.json({ error: "Account not found" }, { status: 404 });
       }
+      if (account.currency !== currency) {
+        return NextResponse.json(
+          { error: "Currency mismatch: deposit currency must match account currency" },
+          { status: 400 }
+        );
+      }
 
       // Process through provider
       const result = await processDeposit(user.id, amount, currency, idempotencyKey);
@@ -157,6 +163,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Account not found" }, { status: 404 });
     }
 
+    if (account.currency !== currency) {
+      return NextResponse.json(
+        { error: "Currency mismatch: deposit currency must match account currency" },
+        { status: 400 }
+      );
+    }
+
     const result = await processDeposit(user.id, amount, currency, idempotencyKey);
 
     const { data: deposit, error: depErr } = await supabase
@@ -179,6 +192,7 @@ export async function POST(req: NextRequest) {
           .from("deposits")
           .select("*")
           .eq("idempotency_key", idempotencyKey)
+          .eq("user_id", user.id)
           .single();
         return NextResponse.json({ deposit: existing, duplicate: true });
       }

@@ -67,7 +67,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ card: existing, duplicate: true });
       }
 
-      const result = await issueCard(user.id, user.kycTier, cardType);
+      const result = await issueCard(user.id, user.kycTier, user.kycStatus, cardType);
 
       const card = {
         id: result.cardId || crypto.randomUUID(),
@@ -114,12 +114,13 @@ export async function POST(req: NextRequest) {
     const { getServerSupabase } = await import("@/src/server/supabase");
     const supabase = getServerSupabase();
 
-    const result = await issueCard(user.id, user.kycTier, cardType);
+    const result = await issueCard(user.id, user.kycTier, user.kycStatus, cardType);
 
     const { data: card, error: cardErr } = await supabase
       .from("bitcoin_cards")
       .insert({
         user_id: user.id,
+        provider_card_id: result.cardId || null,
         card_number_masked: result.cardNumberMasked,
         card_type: cardType,
         status: result.status,

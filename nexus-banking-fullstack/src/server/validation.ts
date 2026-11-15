@@ -8,7 +8,7 @@ const ACCOUNT_TYPES = new Set(["checking", "savings", "bitcoin"]);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IDEMPOTENCY_RE = /^[a-zA-Z0-9_-]{8,64}$/;
 
-export function parsePositiveAmount(raw: unknown): number {
+export function parsePositiveAmount(raw: unknown, currency?: string): number {
   const num = typeof raw === "string" ? parseFloat(raw) : Number(raw);
   if (!Number.isFinite(num) || num <= 0) {
     throw new ValidationError("Amount must be a positive number");
@@ -16,7 +16,13 @@ export function parsePositiveAmount(raw: unknown): number {
   if (num > 10_000_000) {
     throw new ValidationError("Amount exceeds maximum allowed value");
   }
-  return Math.round(num * 100) / 100;
+  const isCrypto = currency === "BTC";
+  const precision = isCrypto ? 1e8 : 100;
+  const rounded = Math.round(num * precision) / precision;
+  if (rounded <= 0) {
+    throw new ValidationError("Amount rounds to zero at supported precision");
+  }
+  return rounded;
 }
 
 export function parseBtcAmount(raw: unknown): number {

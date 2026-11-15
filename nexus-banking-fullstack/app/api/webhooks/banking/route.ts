@@ -63,11 +63,45 @@ export async function POST(req: NextRequest) {
         } else {
           const { getServerSupabase } = await import("@/src/server/supabase");
           const supabase = getServerSupabase();
-          await supabase
+
+          const { data: deposit } = await supabase
             .from("deposits")
-            .update({ status: "completed", completed_at: new Date().toISOString() })
+            .select("id, account_id, amount, currency")
             .eq("id", depositId)
-            .eq("status", "pending");
+            .eq("status", "pending")
+            .single();
+
+          if (deposit) {
+            await supabase
+              .from("deposits")
+              .update({ status: "completed", completed_at: new Date().toISOString() })
+              .eq("id", depositId);
+
+            const { data: account } = await supabase
+              .from("accounts")
+              .select("id, balance, available_balance")
+              .eq("id", deposit.account_id)
+              .single();
+
+            if (account) {
+              const newBalance = Number(account.balance) + Number(deposit.amount);
+              const newAvailable = Number(account.available_balance) + Number(deposit.amount);
+              await supabase
+                .from("accounts")
+                .update({ balance: newBalance, available_balance: newAvailable })
+                .eq("id", account.id);
+
+              await supabase.from("ledger_entries").insert({
+                account_id: account.id,
+                entry_type: "credit",
+                amount: deposit.amount,
+                balance_after: newBalance,
+                reference_type: "deposit",
+                reference_id: deposit.id,
+                description: `${deposit.currency} deposit completed via webhook`,
+              });
+            }
+          }
         }
         break;
       }

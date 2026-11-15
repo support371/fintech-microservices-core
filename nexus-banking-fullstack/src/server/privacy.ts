@@ -169,6 +169,21 @@ export async function handleDeletionRequest(userId: string): Promise<{
     auth_id: `deleted-${userId}`,
   }).eq("id", userId);
 
+  // Delete Supabase Auth user (removes login credentials)
+  const { createClient } = await import("@supabase/supabase-js");
+  const serviceSupabase = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL ?? "",
+    process.env.SUPABASE_SERVICE_ROLE_KEY ?? ""
+  );
+  const { data: userData } = await supabase
+    .from("users")
+    .select("auth_id")
+    .eq("id", userId)
+    .single();
+  if (userData?.auth_id && !userData.auth_id.startsWith("deleted-")) {
+    await serviceSupabase.auth.admin.deleteUser(userData.auth_id);
+  }
+
   // Deactivate accounts (but preserve for audit)
   await supabase.from("accounts").update({ is_active: false }).eq("user_id", userId);
 
@@ -176,6 +191,29 @@ export async function handleDeletionRequest(userId: string): Promise<{
   await supabase.from("bitcoin_cards").update({ status: "cancelled" })
     .eq("user_id", userId)
     .in("status", ["active", "issued", "requested"]);
+
+  // Anonymise notification recipients
+  await supabase
+    .from("notification_outbox")
+    .update({ recipient: "[REDACTED]", subject: "[REDACTED]", body: "[REDACTED]" })
+    .like("recipient", `%${anonEmail.split("@")[0]}%`)
+    .or(`recipient.eq.${anonEmail}`);
+
+  // Scrub PII from webhook event payloads for this user's deposits/cards
+  const { data: userDeposits } = await supabase
+    .from("deposits")
+    .select("id")
+    .eq("user_id", userId);
+  if (userDeposits?.length) {
+    const depositIds = userDeposits.map((d) => d.id);
+    for (const depId of depositIds) {
+      await supabase
+        .from("webhook_events")
+        .update({ payload: { redacted: true, user_deleted: true } })
+        .eq("event_type", "deposit.completed")
+        .contains("payload", { deposit_id: depId });
+    }
+  }
 
   retainedRecords.push("deposits", "transfers", "exchange_orders", "ledger_entries", "operations_log");
 

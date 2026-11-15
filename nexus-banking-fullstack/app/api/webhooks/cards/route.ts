@@ -69,7 +69,7 @@ export async function POST(req: NextRequest) {
               issued_at: new Date().toISOString(),
               expires_at: expiresAt || null,
             })
-            .eq("id", cardId);
+            .eq("provider_card_id", cardId);
         }
         break;
       }
@@ -84,7 +84,7 @@ export async function POST(req: NextRequest) {
           await supabase
             .from("bitcoin_cards")
             .update({ status: "active" })
-            .eq("id", cardId);
+            .eq("provider_card_id", cardId);
         }
         break;
       }
@@ -101,10 +101,9 @@ export async function POST(req: NextRequest) {
           await supabase
             .from("bitcoin_cards")
             .update({ status: "frozen" })
-            .eq("id", cardId);
+            .eq("provider_card_id", cardId);
         }
 
-        // Notify card holder
         if (config.mockMode) {
           mockStore.notifications.push({
             id: crypto.randomUUID(),
@@ -135,8 +134,8 @@ export async function POST(req: NextRequest) {
           const supabase = getServerSupabase();
           const { data: card } = await supabase
             .from("bitcoin_cards")
-            .select("daily_spent, monthly_spent")
-            .eq("id", cardId)
+            .select("id, user_id, daily_spent, monthly_spent")
+            .eq("provider_card_id", cardId)
             .single();
 
           if (card) {
@@ -146,7 +145,35 @@ export async function POST(req: NextRequest) {
                 daily_spent: Number(card.daily_spent) + amount,
                 monthly_spent: Number(card.monthly_spent) + amount,
               })
-              .eq("id", cardId);
+              .eq("id", card.id);
+
+            // Debit the user's fiat account for the card transaction
+            const { data: account } = await supabase
+              .from("accounts")
+              .select("id, balance, available_balance")
+              .eq("user_id", card.user_id)
+              .eq("currency", currency)
+              .eq("account_type", "checking")
+              .single();
+
+            if (account) {
+              const newBalance = Number(account.balance) - amount;
+              const newAvailable = Number(account.available_balance) - amount;
+              await supabase
+                .from("accounts")
+                .update({ balance: newBalance, available_balance: newAvailable })
+                .eq("id", account.id);
+
+              await supabase.from("ledger_entries").insert({
+                account_id: account.id,
+                entry_type: "debit",
+                amount,
+                balance_after: newBalance,
+                reference_type: "card_transaction",
+                reference_id: card.id,
+                description: `Card transaction: ${currency} ${amount}`,
+              });
+            }
           }
         }
 

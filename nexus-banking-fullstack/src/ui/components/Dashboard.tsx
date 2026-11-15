@@ -58,9 +58,32 @@ type Tab = "overview" | "deposit" | "transfer" | "exchange" | "cards";
 // API helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
+function getAuthToken(): string | null {
+  try {
+    const raw = localStorage.getItem("sb-auth-token");
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return parsed?.access_token ?? null;
+    }
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key?.startsWith("sb-") && key.endsWith("-auth-token")) {
+        const parsed = JSON.parse(localStorage.getItem(key) ?? "{}");
+        return parsed?.access_token ?? null;
+      }
+    }
+  } catch { /* no token available */ }
+  return null;
+}
+
 async function api<T>(path: string, options?: RequestInit): Promise<T> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const token = getAuthToken();
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
   const res = await fetch(path, {
-    headers: { "Content-Type": "application/json" },
+    headers,
     ...options,
   });
   if (!res.ok) {

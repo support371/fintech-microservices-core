@@ -73,6 +73,12 @@ export async function POST(req: NextRequest) {
       if (!toAccount || toAccount.user_id !== user.id) {
         return NextResponse.json({ error: "Destination account not found" }, { status: 404 });
       }
+      if (fromAccount.currency !== currency || toAccount.currency !== currency) {
+        return NextResponse.json(
+          { error: "Currency mismatch: both accounts must match the transfer currency" },
+          { status: 400 }
+        );
+      }
       if (fromAccount.available_balance < amount) {
         return NextResponse.json({ error: "Insufficient funds" }, { status: 422 });
       }
@@ -159,6 +165,13 @@ export async function POST(req: NextRequest) {
     const fromAccount = accounts.find((a) => a.id === fromAccountId)!;
     const toAccount = accounts.find((a) => a.id === toAccountId)!;
 
+    if (fromAccount.currency !== currency || toAccount.currency !== currency) {
+      return NextResponse.json(
+        { error: "Currency mismatch: both accounts must match the transfer currency" },
+        { status: 400 }
+      );
+    }
+
     if (Number(fromAccount.available_balance) < amount) {
       return NextResponse.json({ error: "Insufficient funds" }, { status: 422 });
     }
@@ -186,6 +199,7 @@ export async function POST(req: NextRequest) {
           .from("transfers")
           .select("*")
           .eq("idempotency_key", idempotencyKey)
+          .eq("user_id", user.id)
           .single();
         return NextResponse.json({ transfer: existing, duplicate: true });
       }
