@@ -49,7 +49,7 @@ async function strigaRequest(method, endpoint, data = {}) {
     timeout: 15000,
   };
 
-  if (upperMethod(method) !== 'GET' && Object.keys(data).length > 0) {
+  if (method.toUpperCase() !== 'GET' && Object.keys(data).length > 0) {
     config.data = data;
   }
 
@@ -64,10 +64,6 @@ async function strigaRequest(method, endpoint, data = {}) {
     );
     throw error;
   }
-}
-
-function upperMethod(m) {
-  return m.toUpperCase();
 }
 
 module.exports = { strigaRequest, generateHmacHeader };

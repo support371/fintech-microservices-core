@@ -15,6 +15,34 @@ import crypto from "crypto";
 export const dynamic = "force-dynamic";
 
 /**
+ * GET /api/transfers — List the authenticated user's transfers.
+ */
+export async function GET(req: NextRequest) {
+  try {
+    const user = await requireUser(req);
+
+    if (config.mockMode) {
+      const transfers = mockStore.getTransfersByUserId(user.id);
+      return NextResponse.json({ transfers });
+    }
+
+    const { getServerSupabase } = await import("@/src/server/supabase");
+    const supabase = getServerSupabase();
+    const { data, error } = await supabase
+      .from("transfers")
+      .select("*")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(50);
+
+    if (error) throw error;
+    return NextResponse.json({ transfers: data });
+  } catch (err) {
+    return handleError(err);
+  }
+}
+
+/**
  * POST /api/transfers — Transfer funds between the user's own accounts.
  *
  * Implements double-entry bookkeeping: one debit + one credit entry per transfer.

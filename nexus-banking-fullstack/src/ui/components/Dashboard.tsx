@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { useAuth } from "./AuthProvider";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -136,6 +137,7 @@ function statusBadge(status: string): string {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export default function Dashboard() {
+  const { user, logout } = useAuth();
   const [tab, setTab] = useState<Tab>("overview");
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [deposits, setDeposits] = useState<Deposit[]>([]);
@@ -166,16 +168,20 @@ export default function Dashboard() {
     try {
       setLoading(true);
       setError("");
-      const [acctRes, depRes, cardRes, exchRates] = await Promise.all([
+      const [acctRes, depRes, cardRes, exchRates, txRes, exchOrderRes] = await Promise.all([
         api<{ accounts: Account[] }>("/api/accounts"),
         api<{ deposits: Deposit[] }>("/api/deposits"),
         api<{ cards: Card[] }>("/api/cards"),
         api<{ rates: Record<string, number> }>("/api/exchange"),
+        api<{ transfers: Transfer[] }>("/api/transfers"),
+        api<{ orders: ExchangeOrder[] }>("/api/exchange/orders"),
       ]);
       setAccounts(acctRes.accounts);
       setDeposits(depRes.deposits);
       setCards(cardRes.cards);
       setRates(exchRates.rates);
+      setTransfers(txRes.transfers);
+      setExchangeOrders(exchOrderRes.orders);
 
       if (acctRes.accounts.length > 0) {
         if (!depAccountId) setDepAccountId(acctRes.accounts[0].id);
@@ -318,8 +324,16 @@ export default function Dashboard() {
             </div>
           </div>
           <div className="flex items-center gap-4">
-            <span className="badge-success">Mock Mode</span>
-            <span className="text-sm text-gray-400">demo@nexus.financial</span>
+            {process.env.NEXT_PUBLIC_MOCK_MODE === "true" && (
+              <span className="badge-success">Mock Mode</span>
+            )}
+            <span className="text-sm text-gray-400">{user?.email ?? "—"}</span>
+            <button
+              onClick={logout}
+              className="rounded-lg border border-gray-700 bg-gray-800 px-3 py-1.5 text-xs text-gray-300 transition-colors hover:bg-gray-700"
+            >
+              Sign Out
+            </button>
           </div>
         </div>
       </header>
@@ -429,6 +443,45 @@ export default function Dashboard() {
                           </td>
                           <td className="px-4 py-3 text-gray-400">
                             {new Date(dep.created_at).toLocaleDateString()}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            {/* Recent Transfers */}
+            <section>
+              <h2 className="mb-4 text-lg font-semibold">Recent Transfers</h2>
+              {transfers.length === 0 ? (
+                <p className="text-gray-500">No transfers yet</p>
+              ) : (
+                <div className="card overflow-x-auto p-0">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-gray-800 text-left text-gray-400">
+                        <th className="px-4 py-3">Amount</th>
+                        <th className="px-4 py-3">Description</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3">Date</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {transfers.slice(0, 5).map((tx) => (
+                        <tr key={tx.id} className="border-b border-gray-800/50">
+                          <td className="px-4 py-3 font-medium text-white">
+                            {formatAmount(tx.amount, tx.currency)}
+                          </td>
+                          <td className="px-4 py-3 text-gray-300">
+                            {tx.description}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className={statusBadge(tx.status)}>{tx.status}</span>
+                          </td>
+                          <td className="px-4 py-3 text-gray-400">
+                            {new Date(tx.created_at).toLocaleDateString()}
                           </td>
                         </tr>
                       ))}
@@ -562,6 +615,43 @@ export default function Dashboard() {
                 </button>
               </form>
             </div>
+
+            {/* Transfer History */}
+            {transfers.length > 0 && (
+              <div className="card mt-6">
+                <h3 className="mb-3 text-base font-semibold">Transfer History</h3>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-gray-800 text-left text-gray-400">
+                        <th className="px-4 py-3">Amount</th>
+                        <th className="px-4 py-3">Description</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3">Date</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {transfers.map((tx) => (
+                        <tr key={tx.id} className="border-b border-gray-800/50">
+                          <td className="px-4 py-3 font-medium text-white">
+                            {formatAmount(tx.amount, tx.currency)}
+                          </td>
+                          <td className="px-4 py-3 text-gray-300">
+                            {tx.description}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className={statusBadge(tx.status)}>{tx.status}</span>
+                          </td>
+                          <td className="px-4 py-3 text-gray-400">
+                            {new Date(tx.created_at).toLocaleDateString()}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -623,10 +713,12 @@ export default function Dashboard() {
               </div>
             </div>
 
-            {/* Recent exchange orders */}
-            {exchangeOrders.length > 0 && (
-              <section>
-                <h2 className="mb-4 text-lg font-semibold">Recent Orders</h2>
+            {/* Exchange History */}
+            <section>
+              <h2 className="mb-4 text-lg font-semibold">Exchange History</h2>
+              {exchangeOrders.length === 0 ? (
+                <p className="text-gray-500">No exchange orders yet</p>
+              ) : (
                 <div className="card overflow-x-auto p-0">
                   <table className="w-full text-sm">
                     <thead>
@@ -635,6 +727,7 @@ export default function Dashboard() {
                         <th className="px-4 py-3">BTC</th>
                         <th className="px-4 py-3">Rate</th>
                         <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3">Date</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -652,13 +745,16 @@ export default function Dashboard() {
                           <td className="px-4 py-3">
                             <span className={statusBadge(order.status)}>{order.status}</span>
                           </td>
+                          <td className="px-4 py-3 text-gray-400">
+                            {new Date(order.created_at).toLocaleDateString()}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
-              </section>
-            )}
+              )}
+            </section>
           </div>
         )}
 

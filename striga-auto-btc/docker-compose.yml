@@ -1,0 +1,39 @@
+version: "3.9"
+
+services:
+  striga-auto-btc:
+    build: .
+    ports:
+      - "${PORT:-3001}:3001"
+    environment:
+      PORT: "3001"
+      STRIGA_BASE_URL: "${STRIGA_BASE_URL}"
+      STRIGA_API_KEY: "${STRIGA_API_KEY}"
+      STRIGA_API_SECRET: "${STRIGA_API_SECRET}"
+      STRIGA_SERVICE_API_KEY: "${STRIGA_SERVICE_API_KEY}"
+      DEFAULT_BTC_WHITELISTED_ADDRESS_ID: "${DEFAULT_BTC_WHITELISTED_ADDRESS_ID:-}"
+      DATABASE_URL: "postgresql://striga:striga@postgres:5432/striga_ledger"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: striga
+      POSTGRES_PASSWORD: striga
+      POSTGRES_DB: striga_ledger
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./database/migration_001_striga_ledger.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U striga -d striga_ledger"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  pgdata:

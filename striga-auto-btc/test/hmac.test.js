@@ -7,6 +7,7 @@
 process.env.STRIGA_BASE_URL = 'https://www.sandbox.striga.com/api/v1';
 process.env.STRIGA_API_KEY = 'test-api-key';
 process.env.STRIGA_API_SECRET = 'test-api-secret';
+process.env.STRIGA_SERVICE_API_KEY = 'test-service-api-key';
 
 const crypto = require('crypto');
 const { generateHmacHeader } = require('../services/strigaClient');

@@ -9,6 +9,8 @@
  * not during the Next.js build phase.
  */
 
+import { validateEnv } from "./env";
+
 const isVercelProduction = process.env.VERCEL_ENV === "production";
 const isMockMode = process.env.NEXT_PUBLIC_MOCK_MODE === "true";
 
@@ -17,6 +19,13 @@ if (isVercelProduction && isMockMode) {
     "FATAL: NEXT_PUBLIC_MOCK_MODE=true is not allowed in Vercel production. " +
       "Set it to false or remove it entirely."
   );
+  process.exit(1);
+}
+
+const isBuildPhase = process.env.NEXT_PHASE === "phase-production-build";
+const envResult = validateEnv();
+
+if (!envResult.valid && process.env.NODE_ENV === "production" && !isBuildPhase) {
   process.exit(1);
 }
 
